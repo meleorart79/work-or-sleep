@@ -1,0 +1,38 @@
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+
+# Dependencies
+node_modules/
+venv/
+.venv/
+__pycache__/
+
+# Build outputs
+dist/
+build/
+out/
+
+# Python
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Generated dumps and reports (if not needed in version control)
+project_dump.txt
+test_reports/
+test_result.md
+
+# Legacy Emergent files
+.emergent/

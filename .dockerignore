@@ -1,0 +1,27 @@
+# Frontend
+frontend/node_modules
+frontend/build
+**/node_modules
+
+# Python
+backend/__pycache__
+**/__pycache__
+*.pyc
+.venv
+venv
+backend/.env
+
+# Kit de packaging bureau (inutile pour l'image Docker)
+desktop/
+
+# Divers
+.git
+.gitignore
+.ruff_cache
+test_reports
+tests
+backend/tests
+memory
+*.md
+!backend/requirements.txt
+.env

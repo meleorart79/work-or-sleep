@@ -1,0 +1,94 @@
+{
+  "theme": "dark",
+  "typography": {
+    "fonts": {
+      "headings": "Outfit",
+      "body": "IBM Plex Sans",
+      "mono": "JetBrains Mono"
+    },
+    "scale": {
+      "h1": "text-4xl sm:text-5xl tracking-tight font-light",
+      "h2": "text-2xl sm:text-3xl tracking-tight font-medium",
+      "h3": "text-xl sm:text-2xl font-medium",
+      "h4": "text-lg sm:text-xl font-medium",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm",
+      "math": "font-mono text-base tracking-tight"
+    },
+    "instructions_to_main_agent": "Load these fonts from Google Fonts. Do NOT use Inter. Maintain tight tracking for headings and relaxed line-height for body. Use JetBrains Mono specifically for mathematical formulas, variables, and logic notation."
+  },
+  "colors": {
+    "background": "#0B0F19",
+    "surface": "#131B2C",
+    "surface_hover": "#1E293B",
+    "primary": "#3B82F6",
+    "primary_hover": "#60A5FA",
+    "secondary": "#334155",
+    "accent_success": "#10B981",
+    "accent_warning": "#F59E0B",
+    "accent_danger": "#EF4444",
+    "text_primary": "#F8FAFC",
+    "text_secondary": "#94A3B8",
+    "border": "rgba(255, 255, 255, 0.1)",
+    "instructions_to_main_agent": "Implement a 'Sober Modern Dark' theme. DO NOT use Teal Blue or Purple (#7351B7). Ensure text contrast meets APCA/WCAG standards. Do NOT use pure black or pure white. Tint all greys slightly with blue to match the slate background."
+  },
+  "visual_enhancers": {
+    "borders": "1px solid rgba(255, 255, 255, 0.1) with max 8px border-radius.",
+    "shadows": "Ambient diffuse shadows: shadow-[0_8px_32px_rgba(0,0,0,0.4)]. No heavy drop shadows.",
+    "glassmorphism": "For sticky headers/modals: backdrop-blur-xl bg-[#0B0F19]/80 border-b border-white/10.",
+    "textures": "Subtle noise overlay on the main background to reduce digital flatness and add a premium feel."
+  },
+  "layouts": {
+    "dashboard": "High Density Grid (Mode B). Strict grid hierarchy, dense and compact. Use grid-cols-1 md:grid-cols-3 lg:grid-cols-4 with gap-6.",
+    "learning_page": "Sequential, linear layout. Single column or max two columns (content + sidebar). Generous vertical pacing (gap-12 to gap-16 between sections).",
+    "spacing_scale": "Use Tailwind scale: p-4, p-6, p-8, p-12. Deeply nested elements should have concentric radii and proper padding."
+  },
+  "components": {
+    "cards": "Cardless or subtle roundness (max 8px). 1px border, flat background #131B2C. On hover, slight lift and border color transition to primary/30.",
+    "buttons": "Sharp or slightly rounded (8px). Primary buttons use #3B82F6 background with white text. Interactive hover states required.",
+    "navigation": "Sidebar for the 4-week roadmap (skill tree). Sticky top header for global actions (profile, notifications).",
+    "math_visualizations": "Dedicated containers with strict 16:9 or 1:1 aspect ratio, dark background grid (technical look), and bright accent lines for graphs.",
+    "progress_bars": "Slim, precision-oriented progress bars. Green (#10B981) for mastery, Blue (#3B82F6) for in-progress."
+  },
+  "motion": {
+    "transitions": "Use specific transitions. Example: transition: transform 0.2s ease, opacity 0.2s ease, border-color 0.2s ease. NO 'transition-all'.",
+    "hover_states": "All interactive elements must have hover and focus states.",
+    "page_load": "Staggered fade-up for dashboard widgets and learning sequence steps."
+  },
+  "accessibility": {
+    "contrast": "Minimum 4.5:1 for body text. Check contrast on all muted text (#94A3B8 on #0B0F19 is ~5.9:1, which is good).",
+    "focus": "focus:ring-2 focus:ring-blue-500 focus:outline-none on all inputs and buttons.",
+    "testing": "All interactive elements MUST include data-testid attribute (e.g., data-testid='start-quiz-button')."
+  },
+  "media": {
+    "image_urls": [],
+    "icons": "Use lucide-react for all standard UI icons. Use sharp, linear icons to match the serious tone."
+  },
+  "libraries": {
+    "charts": "recharts for dashboard progression, study time, and skill mastery graphs.",
+    "math": "react-katex or standard HTML/CSS formatting for math formulas. (If complex, prioritize clear typographic layout for math symbols).",
+    "motion": "framer-motion for micro-interactions and layout transitions."
+  },
+  "instructions_to_main_agent": [
+    "Language MUST be strictly in French ('Prépa Maths L1', 'Tableau de bord', 'Semaine 1: Logique', etc.).",
+    "Build a hybrid fullstack UI. Use Shadcn UI for inputs, tabs, and dialogs, but strip away any 'Vercel-look' by applying our dark slate colors and sharp 8px radii.",
+    "Implement a Dashboard with charts for 'Progression globale', 'Temps travaillé', and 'Notions fragiles'.",
+    "Implement a Learning Page view with a sequential structure: Intro -> Définition -> Exemples -> Contre-exemples -> Visualisation -> Pièges -> Exercices -> Démo -> Quiz -> Résumé.",
+    "For the 'Chargé de TD IA' (Proof editor with AI), create a text area with a distinct 'AI Feedback' panel next to it or below it.",
+    "Do NOT center-align the main app container. Keep text left-aligned for reading flow.",
+    "Ensure the dashboard grid uses 'align-items: start' to avoid awkward stretching, unless explicitly filling the height.",
+    "Use Recharts for the interactive math visualizations if possible, or build custom SVG grids with axes and plotted lines to simulate function graphs.",
+    "Add a subtle grain/noise overlay to the root background to give it a premium, focused, 'paper-like' dark texture."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "Avoid generic, 'on distribution' outputs. Make creative, distinctive frontends that surprise and delight.",
+    "Do not use dark colors as gradients. Stick to solid dark backgrounds with subtle borders.",
+    "Do not make generic centered layouts. Create depth through layered design elements with z-index hierarchy.",
+    "NEVER apply universal transition ('transition: all').",
+    "NEVER center align the app container in CSS.",
+    "Every interaction needs micro-animations - hover states, transitions.",
+    "Use 2-3x more spacing than feels comfortable.",
+    "NEVER use AI assistant Emoji characters (🤖, 🧠) for icons. Use Lucide icons.",
+    "Prioritize using pre-existing Shadcn components. Use Sonner for toasts."
+  ]
+}
