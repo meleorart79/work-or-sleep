@@ -51,7 +51,7 @@ if errorlevel 1 (
 ) else (
   iscc desktop\installer.iss || goto :err
   echo.
-  echo  Installeur genere : desktop\installer_output\PrepaMathsL1-Setup.exe
+  echo  Installeur genere : desktop\installer_output\WorkOrSleep-Setup.exe
 )
 
 echo.

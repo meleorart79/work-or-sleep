@@ -10,6 +10,8 @@ ROOT = os.path.abspath(os.path.join(SPEC_DIR, ".."))
 datas = [
     (os.path.join(ROOT, "backend", "server.py"), "backend"),
     (os.path.join(ROOT, "backend", "curriculum.py"), "backend"),
+    (os.path.join(ROOT, "backend", "ai.py"), "backend"),
+    (os.path.join(ROOT, "backend", "ai_schemas.py"), "backend"),
     (os.path.join(ROOT, "backend", "webbuild"), "webbuild"),
     (os.path.join(SPEC_DIR, "app_config.env"), "."),
     (os.path.join(SPEC_DIR, "vendor", "mongodb"), "mongodb"),
@@ -50,7 +52,7 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="PrepaMathsL1",
+    name="WorkOrSleep",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -61,5 +63,5 @@ exe = EXE(
 coll = COLLECT(
     exe, a.binaries, a.zipfiles, a.datas,
     strip=False, upx=True, upx_exclude=[],
-    name="PrepaMathsL1",
+    name="WorkOrSleep",
 )

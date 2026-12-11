@@ -4,6 +4,7 @@ import { Lightbulb, Send, CheckCircle2, AlertCircle, Loader2, Sparkles } from "l
 import { api } from "../lib/api";
 import { Button } from "../components/ui/button";
 import { Textarea } from "../components/ui/textarea";
+import { aiErrorMessage } from "../lib/aiError";
 
 const issueColor = {
   "hypothèse implicite": "#F59E0B",
@@ -28,8 +29,8 @@ export default function ProofEditor({ notionId, statement, hint }) {
     try {
       const r = await api.analyzeProof({ notion_id: notionId, statement, proof });
       setResult(r);
-    } catch {
-      setResult({ error: true });
+    } catch (e) {
+        setResult({ error: true, message: aiErrorMessage(e) });
     }
     setLoading(false);
   };
@@ -84,7 +85,7 @@ export default function ProofEditor({ notionId, statement, hint }) {
         {!result && !loading && <p className="text-sm text-[#64748B]">Le chargé de TD analysera vos hypothèses implicites, raisonnements circulaires et erreurs logiques, puis vous guidera par indices progressifs.</p>}
         {loading && <div className="flex items-center gap-2 text-[#94A3B8] text-sm"><Loader2 size={16} className="animate-spin" /> Lecture attentive de votre copie…</div>}
 
-        {result?.error && <p className="text-sm text-[#EF4444]">Analyse indisponible. Réessayez dans un instant.</p>}
+        {result?.error && <p className="text-sm text-[#EF4444]">{result.message}</p>}
 
         {result && !result.error && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">

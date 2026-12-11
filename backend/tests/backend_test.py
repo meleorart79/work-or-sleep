@@ -21,6 +21,12 @@ def client():
     s.headers.update({"Content-Type": "application/json"})
     return s
 
+@pytest.fixture(scope="module", autouse=True)
+def require_test_db(client):
+    db = client.get(f"{API}/", timeout=STD_TIMEOUT).json().get("db", "")
+    if not db.endswith("_test"):
+        pytest.exit(f"Refus : la base '{db}' n'est pas une base de test (DB_NAME doit finir par _test).")
+
 
 # ============================================================
 # Basic / Curriculum
@@ -240,6 +246,7 @@ class TestSessionBuild:
 # AI: proof analysis (CORE feature — must return real Claude output)
 # ============================================================
 class TestAIProof:
+    @pytest.mark.skipif(os.environ.get("RUN_AI_TESTS") != "1", reason="nécessite un modèle IA réel")
     def test_analyze_flawed_proof(self, client):
         # a deliberately flawed proof: circular reasoning attempt
         payload = {
@@ -267,6 +274,7 @@ class TestAIProof:
 # AI: notion generation on-demand
 # ============================================================
 class TestAINotionGeneration:
+    @pytest.mark.skipif(os.environ.get("RUN_AI_TESTS") != "1", reason="nécessite un modèle IA réel")
     def test_generate_notion_raisonnements(self, client):
         r = client.post(f"{API}/notion/raisonnements/generate", timeout=AI_TIMEOUT)
         assert r.status_code == 200, f"generate failed: {r.status_code} {r.text[:400]}"
@@ -350,44 +358,6 @@ class TestEvents:
         payload = {"title": "x", "date": "2026-01-15"}
         r = client.put(f"{API}/events/507f1f77bcf86cd799439011", json=payload, timeout=STD_TIMEOUT)
         assert r.status_code == 404
-
-
-# ============================================================
-# YouTube Music search
-# ============================================================
-class TestMusicSearch:
-    def test_search_video(self, client):
-        r = client.get(f"{API}/music/search", params={"q": "lofi study", "kind": "video"}, timeout=STD_TIMEOUT)
-        if r.status_code == 429:
-            pytest.skip("YouTube quota exceeded")
-        assert r.status_code == 200, r.text
-        data = r.json()
-        assert "results" in data
-        results = data["results"]
-        assert isinstance(results, list) and len(results) > 0
-        first = results[0]
-        for key in ["videoId", "title", "artist", "thumbnail"]:
-            assert key in first, f"missing {key}"
-        # Real YT results must have a videoId
-        assert first["videoId"] and isinstance(first["videoId"], str)
-        assert first["thumbnail"].startswith("http")
-
-    def test_search_playlist(self, client):
-        r = client.get(f"{API}/music/search", params={"q": "classical study", "kind": "playlist"}, timeout=STD_TIMEOUT)
-        if r.status_code == 429:
-            pytest.skip("YouTube quota exceeded")
-        assert r.status_code == 200
-        data = r.json()
-        assert "results" in data
-        if data["results"]:
-            first = data["results"][0]
-            assert first.get("playlistId") or first.get("videoId")
-
-    def test_search_empty_query(self, client):
-        r = client.get(f"{API}/music/search", params={"q": "  ", "kind": "video"}, timeout=STD_TIMEOUT)
-        assert r.status_code == 200
-        assert r.json()["results"] == []
-
 
 # ============================================================
 # Pomodoro settings + completion
@@ -512,6 +482,7 @@ class TestZReset:
 # AI: exam generation + correction (very expensive, single test)
 # ============================================================
 class TestAIExam:
+    @pytest.mark.skipif(os.environ.get("RUN_AI_TESTS") != "1", reason="nécessite un modèle IA réel")
     def test_generate_and_submit_exam(self, client):
         # generate
         r = client.post(f"{API}/exam/generate", timeout=AI_TIMEOUT)

@@ -1,10 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { LayoutDashboard, BookOpen, NotebookPen, GraduationCap, ChevronRight, CalendarDays, Music2, Timer } from "lucide-react";
+import { LayoutDashboard, BookOpen, NotebookPen, GraduationCap, ChevronRight, CalendarDays, Settings, Timer } from "lucide-react";
 import { api } from "../lib/api";
-import { usePlayer } from "../contexts/PlayerContext";
 import PomodoroPill from "./PomodoroPill";
-import MusicBar from "./MusicBar";
 import NotifyToggle from "./NotifyToggle";
 import useReminders from "../hooks/useReminders";
 
@@ -12,17 +10,15 @@ const nav = [
   { to: "/", label: "Tableau de bord", icon: LayoutDashboard, end: true },
   { to: "/parcours", label: "Parcours", icon: BookOpen },
   { to: "/calendrier", label: "Calendrier", icon: CalendarDays },
-  { to: "/musique", label: "Musique", icon: Music2 },
   { to: "/pomodoro", label: "Pomodoro", icon: Timer },
   { to: "/carnet", label: "Carnet d'erreurs", icon: NotebookPen },
   { to: "/examen", label: "Examen blanc", icon: GraduationCap },
+  { to: "/reglages", label: "Réglages", icon: Settings },
 ];
 
 export default function Layout({ children }) {
   const location = useLocation();
   const lastPing = useRef(Date.now());
-  const player = usePlayer();
-  const hasMusic = player && player.current;
   useReminders();
 
   useEffect(() => {
@@ -94,9 +90,8 @@ export default function Layout({ children }) {
             </div>
           </div>
         </header>
-        <main className={`p-6 lg:p-10 max-w-6xl ${hasMusic ? "pb-32" : ""}`}>{children}</main>
+       <main className="p-6 lg:p-10 max-w-6xl">{children}</main>
       </div>
-      <MusicBar />
     </div>
   );
 }

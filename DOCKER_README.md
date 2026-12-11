@@ -1,4 +1,4 @@
-# Prépa Maths L1 — Exécution avec Docker Desktop 🐳
+# work or sleep — Exécution avec Docker Desktop 🐳
 
 Faites tourner l'application **immédiatement** sur Windows (ou macOS/Linux) avec
 **Docker Desktop uniquement** — aucun besoin d'installer Python, Node.js ou MongoDB.
@@ -61,9 +61,7 @@ La configuration se fait via un fichier **`.env`** (créé automatiquement à pa
 | Variable | Rôle | Défaut |
 |---|---|---|
 | `APP_PORT` | Port d'accès sur votre PC | `8080` |
-| `DB_NAME` | Nom de la base MongoDB | `prepa_maths_l1` |
-| `EMERGENT_LLM_KEY` | Clé du professeur IA / chargé de TD | pré-remplie |
-| `YOUTUBE_API_KEY` | Clé recherche musicale YouTube | pré-remplie |
+| `DB_NAME` | Nom de la base MongoDB | `work_or_sleep` |
 
 Modifiez `.env` puis relancez `run_windows.bat` (ou `docker compose up -d --build`).
 

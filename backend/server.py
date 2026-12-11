@@ -1,20 +1,19 @@
-from fastapi import FastAPI, APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import json
 import logging
+import ai
+import asyncio
+
+from fastapi import FastAPI, APIRouter, HTTPException
+from dotenv import load_dotenv
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
 from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Any, Dict
 from datetime import datetime, timezone, timedelta
-import asyncio
-
-from litellm import acompletion, RateLimitError
-
 from curriculum import CURRICULUM, CONTENT, all_notions, find_notion
+from ai_schemas import NotionPartA, NotionPartB, ProofAnalysis, Exam, ExamReport
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -22,7 +21,7 @@ load_dotenv(ROOT_DIR / '.env')
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
-GEMINI_APIKEY_PREPAAPP = os.environ.get("GEMINI_API_KEY", "")
+ai.init(db)
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -84,34 +83,6 @@ async def get_profile():
         await db.profiles.insert_one(prof)
     return prof
 
-MODEL_NAME="gemini/gemini-2.5-flash",
-async def ask_llm(system_message: str, prompt: str):
-    for attempt in range(3):
-        try:
-            response = await acompletion(
-                model=MODEL_NAME,
-                api_key=GEMINI_APIKEY_PREPAAPP,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": system_message,
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt,
-                    },
-                ],
-            )
-
-            return response.choices[0].message.content
-
-        except RateLimitError:
-            await asyncio.sleep(2 ** attempt)
-
-    raise Exception("Gemini quota exceeded")
-
-    return response.choices[0].message.content
-
 def review_interval(mastery):
     """Révision espacée : plus la maîtrise est faible, plus la révision revient tôt."""
     if mastery < 40:
@@ -125,7 +96,7 @@ def review_interval(mastery):
 # ----------------------------- Curriculum -----------------------------
 @api_router.get("/")
 async def root():
-    return {"message": "Prépa Maths L1 API"}
+    return {"message": "Prépa Maths L1 API", "db": os.environ["DB_NAME"]}
 
 @api_router.get("/curriculum")
 async def get_curriculum():
@@ -202,21 +173,10 @@ _NOTION_SYS = (
     "Tu réponds UNIQUEMENT par un objet JSON valide, sans texte autour, sans balises markdown."
 )
 
-def _parse_json(text):
-    text = text.strip()
-    if text.startswith("```"):
-        text = text.split("```")[1].replace("json", "", 1).strip()
-    return json.loads(text)
-
-async def _gen_part(session_id, prompt):
-    resp = await ask_llm(_NOTION_SYS, prompt)
-    return _parse_json(resp)
-
 async def _generate_content(notion_id, meta):
-    
     part_a, part_b = await asyncio.gather(
-        _gen_part(f"gen-{notion_id}-a", _notion_prompt_a(meta)),
-        _gen_part(f"gen-{notion_id}-b", _notion_prompt_b(meta)),
+        ai.complete_json(_NOTION_SYS, _notion_prompt_a(meta), NotionPartA, task="notion"),
+        ai.complete_json(_NOTION_SYS, _notion_prompt_b(meta), NotionPartB, task="notion"),
     )
     return {**part_a, **part_b}
 
@@ -232,11 +192,13 @@ async def generate_notion(notion_id: str):
         return {"content": cached["content"], "generated": True}
     try:
         content = await _generate_content(notion_id, meta)
-    except Exception as e:
-        logging.exception("Génération échouée")
-        raise HTTPException(500, f"Génération du contenu impossible : {e}")
-    await db.generated_content.insert_one({"_id": notion_id, "content": content, "created_at": now_iso()})
-    return {"content": content, "generated": True}
+    except ai.AIError as e:
+        raise HTTPException(e.status, detail=e.to_detail())
+    await db.generated_content.update_one(
+        {"_id": notion_id},
+        {"$setOnInsert": {"content": content, "created_at": now_iso()}}, upsert=True)
+    saved = await db.generated_content.find_one({"_id": notion_id})
+    return {"content": saved["content"], "generated": True}
 
 # ----------------------------- Chargé de TD IA -----------------------------
 @api_router.post("/proof/analyze")
@@ -259,14 +221,9 @@ async def analyze_proof(req: ProofRequest):
         "mais ne rédige pas la preuve complète à sa place."
     )
     try:
-        text = await ask_llm(system, prompt)
-        text = text.strip()
-        if text.startswith("```"):
-            text = text.split("```")[1].replace("json", "", 1).strip()
-        analysis = json.loads(text)
-    except Exception as e:
-        logging.exception("Analyse de preuve échouée")
-        raise HTTPException(500, f"Analyse impossible : {e}")
+        analysis = await ai.complete_json(system, prompt, ProofAnalysis, task="proof")
+    except ai.AIError as e:
+        raise HTTPException(e.status, detail=e.to_detail())
 
     # Enregistrer dans le carnet d'erreurs si problèmes détectés
     if analysis.get("issues"):
@@ -574,17 +531,13 @@ async def generate_exam():
         "réparties sur les domaines étudiés en L1, notées sur 20 au total. En français."
     )
     try:
-        text = await ask_llm(system, prompt)
-        text = text.strip()
-        if text.startswith("```"):
-            text = text.split("```")[1].replace("json", "", 1).strip()
-        exam = json.loads(text)
-    except Exception as e:
-        logging.exception("Génération examen échouée")
-        raise HTTPException(500, f"Génération de l'examen impossible : {e}")
+        exam = await ai.complete_json(system, prompt, Exam, task="exam_generate")
+    except ai.AIError as e:
+        raise HTTPException(e.status, detail=e.to_detail())
     res = await db.exams.insert_one({"exam": exam, "created_at": now_iso()})
-    exam["exam_id"] = str(res.inserted_id)
-    return exam
+    return {**exam, "exam_id": str(res.inserted_id),
+            "questions": [{k: v for k, v in q.items() if k not in ("correct", "expected")}
+                          for q in exam["questions"]]}
 
 @api_router.post("/exam/submit")
 async def submit_exam(req: ExamSubmit):
@@ -603,17 +556,25 @@ async def submit_exam(req: ExamSubmit):
     qa = []
     for q in exam["questions"]:
         ans = req.answers.get(q["id"], "(sans réponse)")
-        qa.append(f"[{q['domain']} /{q.get('points',0)}pts] {q['question']}\nRéponse étudiant : {ans}\nAttendu : {q.get('expected','')}")
+        expected = q.get("expected", "")
+        if q.get("type") == "qcm" and q.get("options"):
+            opts = q["options"]
+            try:
+                given = f"option {int(ans) + 1} : {opts[int(ans)]}"
+            except (ValueError, IndexError):
+                given = "(sans réponse)"
+            c = q.get("correct")
+            if isinstance(c, int) and 0 <= c < len(opts):
+                expected = f"option {c + 1} : {opts[c]}"
+        else:
+            given = ans
+        qa.append(f"[{q['domain']} /{q.get('points',0)}pts] {q['question']}\n"
+                  f"Réponse étudiant : {given}\nAttendu : {expected}")
     prompt = "Corrige cet examen et produis un rapport détaillé :\n\n" + "\n\n".join(qa)
     try:
-        text = await ask_llm(system, prompt)
-        text = text.strip()
-        if text.startswith("```"):
-            text = text.split("```")[1].replace("json", "", 1).strip()
-        report = json.loads(text)
-    except Exception as e:
-        logging.exception("Correction examen échouée")
-        raise HTTPException(500, f"Correction impossible : {e}")
+        report = await ai.complete_json(system, prompt, ExamReport, task="exam_grade")
+    except ai.AIError as e:
+        raise HTTPException(e.status, detail=e.to_detail())
     await db.exam_reports.insert_one({"exam_id": req.exam_id, "report": report, "created_at": now_iso()})
     return report
 
@@ -662,44 +623,6 @@ async def delete_event(event_id: str):
     from bson import ObjectId
     await db.events.delete_one({"_id": ObjectId(event_id)})
     return {"ok": True}
-
-# ----------------------------- YouTube Music -----------------------------
-YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY")
-
-@api_router.get("/music/search")
-async def music_search(q: str, kind: str = "video", max_results: int = 15):
-    if not YOUTUBE_API_KEY:
-        raise HTTPException(500, "Clé YouTube manquante")
-    if not q.strip():
-        return {"results": []}
-    from googleapiclient.discovery import build
-    from googleapiclient.errors import HttpError
-    try:
-        youtube = build("youtube", "v3", developerKey=YOUTUBE_API_KEY, cache_discovery=False)
-        search_type = "playlist" if kind == "playlist" else "video"
-        params = {"part": "snippet", "q": q, "type": search_type, "maxResults": min(max_results, 25)}
-        req = youtube.search().list(**params)
-        resp = req.execute()
-    except HttpError as e:
-        if "quotaExceeded" in str(e):
-            raise HTTPException(429, "Quota YouTube dépassé")
-        raise HTTPException(400, f"Erreur YouTube : {e}")
-
-    results = []
-    for item in resp.get("items", []):
-        sn = item["snippet"]
-        idpart = item["id"]
-        thumbs = sn.get("thumbnails", {})
-        thumb = (thumbs.get("high") or thumbs.get("medium") or thumbs.get("default") or {}).get("url", "")
-        results.append({
-            "kind": idpart.get("kind", "").split("#")[-1],
-            "videoId": idpart.get("videoId"),
-            "playlistId": idpart.get("playlistId"),
-            "title": sn.get("title"),
-            "artist": sn.get("channelTitle"),
-            "thumbnail": thumb,
-        })
-    return {"results": results}
 
 # ----------------------------- Pomodoro -----------------------------
 class PomodoroSettings(BaseModel):
@@ -790,10 +713,31 @@ async def weekly_recap():
         "reviews_due": reviews_due,
     }
 
+@api_router.get("/ai/settings")
+async def get_ai_settings():
+    return await ai.public_config()
+
+@api_router.put("/ai/settings")
+async def put_ai_settings(req: ai.AISettingsIn):
+    await ai.save_config(req)
+    return await ai.public_config()
+
+@api_router.get("/ai/status")
+async def ai_status():
+    return await ai.status()
+
+@api_router.post("/ai/test")
+async def ai_test():
+    try:
+        reply = await ai.complete("Tu es un assistant concis.", "Réponds uniquement par : OK")
+    except ai.AIError as e:
+        raise HTTPException(e.status, detail=e.to_detail())
+    return {"ok": True, "reply": reply.strip()[:100]}
+
 app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],

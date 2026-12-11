@@ -16,7 +16,7 @@ export default function Exam() {
   const generate = async () => {
     setLoading(true); setReport(null); setAnswers({});
     try { setExam(await api.generateExam()); }
-    catch { toast.error("Génération impossible"); }
+    catch (e) { toast.error(aiErrorMessage(e)); }
     setLoading(false);
   };
 
@@ -26,7 +26,7 @@ export default function Exam() {
       const r = await api.submitExam({ exam_id: exam.exam_id, answers });
       setReport(r);
       window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch { toast.error("Correction impossible"); }
+    } catch (e) { toast.error(aiErrorMessage(e)); }
     setSubmitting(false);
   };
 

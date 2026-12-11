@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import MathViz from "../components/MathViz";
 import ProofEditor from "../components/ProofEditor";
 import Quiz from "../components/Quiz";
+import { aiErrorMessage } from "../lib/aiError";
 
 const SECTIONS = [
   { key: "intro", label: "Introduction", icon: Lightbulb },
@@ -102,8 +103,8 @@ export default function NotionPage() {
       await api.generate(id);
       await load();
       toast.success("Contenu généré par l'IA");
-    } catch {
-      toast.error("Génération impossible");
+    } catch (e) {
+      toast.error(aiErrorMessage(e));
     }
     setGenerating(false);
   };

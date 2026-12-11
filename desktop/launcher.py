@@ -28,7 +28,7 @@ def resource_base() -> Path:
 BASE = resource_base()
 
 # --- Dossiers utilisateur (données persistantes) ---
-APPDATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "PrepaMathsL1"
+APPDATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "WorkOrSleep"
 DATA_DIR = APPDATA / "data"
 LOG_DIR = APPDATA / "logs"
 for d in (DATA_DIR, LOG_DIR):
@@ -47,7 +47,7 @@ def load_config():
 
 load_config()
 os.environ.setdefault("MONGO_URL", "mongodb://127.0.0.1:27017")
-os.environ.setdefault("DB_NAME", "prepa_maths_l1")
+os.environ.setdefault("DB_NAME", "work_or_sleep")
 os.environ.setdefault("CORS_ORIGINS", "*")
 # Le backend servira le build React depuis ce dossier (embarqué au même niveau).
 os.environ.setdefault("WEBBUILD_DIR", str(BASE / "webbuild"))

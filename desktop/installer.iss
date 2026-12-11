@@ -1,12 +1,12 @@
 ; ============================================================
 ;  Prépa Maths L1 — Script d'installation Inno Setup
 ;  Compiler avec Inno Setup 6 :  iscc desktop\installer.iss
-;  Pré-requis : avoir généré  dist\PrepaMathsL1\  via PyInstaller.
+;  Pré-requis : avoir généré  dist\WorkOrSleep\  via PyInstaller.
 ; ============================================================
 #define MyAppName "Prépa Maths L1"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Prépa Maths"
-#define MyAppExeName "PrepaMathsL1.exe"
+#define MyAppExeName "WorkOrSleep.exe"
 
 [Setup]
 AppId={{7C3A1E9B-4D22-4C77-9F1E-PREPAMATHSL1}}
@@ -15,12 +15,12 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 ; Installation par utilisateur : aucun droit administrateur requis
 PrivilegesRequired=lowest
-DefaultDirName={localappdata}\Programs\PrepaMathsL1
+DefaultDirName={localappdata}\Programs\WorkOrSleep
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 OutputDir=installer_output
-OutputBaseFilename=PrepaMathsL1-Setup
+OutputBaseFilename=WorkOrSleep-Setup
 SetupIconFile=assets\icon.ico
 UninstallDisplayIcon={app}\assets\icon.ico
 Compression=lzma2
@@ -37,7 +37,7 @@ Name: "desktopicon"; Description: "Créer un raccourci sur le Bureau"; GroupDesc
 
 [Files]
 ; Tout le dossier généré par PyInstaller (application + MongoDB embarqué + front)
-Source: "..\dist\PrepaMathsL1\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\dist\WorkOrSleep\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\assets\icon.ico"
