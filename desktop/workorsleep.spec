@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec pour Prépa Maths L1 (application bureau Windows)
-# Lancer depuis la racine du dépôt :  pyinstaller desktop/prepa_maths.spec
+# PyInstaller spec pour WorkOrSleep (application bureau Windows)
+# Lancer depuis la racine du dépôt :  pyinstaller desktop/workorsleep.spec
 import os
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
@@ -21,9 +21,8 @@ binaries = []
 hiddenimports = []
 
 # Paquets dont il faut embarquer code + données
-for pkg in ["emergentintegrations", "googleapiclient", "google", "google_auth_httplib2",
-            "motor", "pymongo", "litellm", "tiktoken", "certifi", "fastapi", "starlette",
-            "uvicorn", "webview"]:
+for pkg in ["motor", "pymongo", "litellm", "tiktoken", "certifi", "fastapi", "starlette",
+            "uvicorn", "webview"]:            
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hiddenimports += h

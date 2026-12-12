@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM  Prépa Maths L1 — Construction de l'application bureau Windows
+REM  WorkOrSleep — Construction de l'application bureau Windows
 REM  À exécuter depuis la RACINE du dépôt :  desktop\build_windows.bat
 REM  Pré-requis installés : Python 3.11+, Node.js + Yarn, Inno Setup 6
 REM ============================================================
@@ -40,7 +40,7 @@ if not exist desktop\vendor\mongodb\mongod.exe (
 
 echo.
 echo === [4b/5] Packaging PyInstaller ===
-pyinstaller --noconfirm desktop\prepa_maths.spec || goto :err
+pyinstaller --noconfirm desktop\workorsleep.spec || goto :err
 
 echo.
 echo === [5/5] Creation de l'installeur Inno Setup ===

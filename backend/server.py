@@ -68,19 +68,8 @@ def now_iso():
 async def get_profile():
     prof = await db.profiles.find_one({"_id": PROFILE_ID})
     if not prof:
-        prof = {
-            "_id": PROFILE_ID,
-            "created_at": now_iso(),
-            "mastery": {},          # notion_id -> 0..100
-            "sections_done": {},    # notion_id -> [sections]
-            "streak": 0,
-            "last_study_day": None,
-            "study_seconds": 0,
-            "study_log": {},        # date -> seconds
-            "reviews": {},          # notion_id -> next_review_iso
-            "quiz_history": [],
-        }
-        await db.profiles.insert_one(prof)
+        await db.profiles.update_one({"_id": PROFILE_ID}, {"$setOnInsert": <same defaults dict>}, upsert=True)
+        prof = await db.profiles.find_one({"_id": PROFILE_ID})
     return prof
 
 def review_interval(mastery):

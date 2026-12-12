@@ -48,7 +48,7 @@ def load_config():
 load_config()
 os.environ.setdefault("MONGO_URL", "mongodb://127.0.0.1:27017")
 os.environ.setdefault("DB_NAME", "work_or_sleep")
-os.environ.setdefault("CORS_ORIGINS", "*")
+os.environ.setdefault("CORS_ORIGINS", "http://127.0.0.1:8899")
 # Le backend servira le build React depuis ce dossier (embarqué au même niveau).
 os.environ.setdefault("WEBBUILD_DIR", str(BASE / "webbuild"))
 

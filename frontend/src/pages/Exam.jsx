@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { Button } from "../components/ui/button";
 import { Textarea } from "../components/ui/textarea";
 import { toast } from "sonner";
+import { aiErrorMessage } from "../lib/aiError";
 
 export default function Exam() {
   const [exam, setExam] = useState(null);
