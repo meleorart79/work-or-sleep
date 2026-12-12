@@ -45,13 +45,13 @@ RUN pip install --upgrade pip && pip install --no-cache-dir -r /tmp/requirements
 FROM python:3.11-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    WEBBUILD_DIR=/work or sleep/backend/webbuild
+    WEBBUILD_DIR=/workorsleep/backend/webbuild
 # Dépendances système minimales à l'exécution
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m appuser
-WORKDIR /work or sleep/backend
+WORKDIR /workorsleep/backend
 # Environnement Python déjà construit
 COPY --from=builder /opt/venv /opt/venv
 # Code backend

@@ -66,12 +66,26 @@ def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 async def get_profile():
-    prof = await db.profiles.find_one({"_id": PROFILE_ID})
-    if not prof:
-        await db.profiles.update_one({"_id": PROFILE_ID}, {"$setOnInsert": <same defaults dict>}, upsert=True)
-        prof = await db.profiles.find_one({"_id": PROFILE_ID})
-    return prof
+    defaults = {
+        "_id": PROFILE_ID,
+        "created_at": now_iso(),
+        "mastery": {},
+        "sections_done": {},
+        "streak": 0,
+        "last_study_day": None,
+        "study_seconds": 0,
+        "study_log": {},
+        "reviews": {},
+        "quiz_history": [],
+    }
 
+    await db.profiles.update_one(
+        {"_id": PROFILE_ID},
+        {"$setOnInsert": defaults},
+        upsert=True
+    )
+
+    return await db.profiles.find_one({"_id": PROFILE_ID})
 def review_interval(mastery):
     """Révision espacée : plus la maîtrise est faible, plus la révision revient tôt."""
     if mastery < 40:
@@ -85,7 +99,7 @@ def review_interval(mastery):
 # ----------------------------- Curriculum -----------------------------
 @api_router.get("/")
 async def root():
-    return {"message": "Prépa Maths L1 API", "db": os.environ["DB_NAME"]}
+    return {"message": "Work or Sleep API", "db": os.environ["DB_NAME"]}
 
 @api_router.get("/curriculum")
 async def get_curriculum():
@@ -157,8 +171,9 @@ def _notion_prompt_b(meta):
     )
 
 _NOTION_SYS = (
-    "Tu es un professeur agrégé de mathématiques préparant un étudiant à la Licence 1 (Sorbonne). "
-    "Tu rédiges un cours rigoureux, intuitif et motivant, EN FRANÇAIS. "
+    "Tu es un tuteur pédagogique expert, capable d'enseigner différentes disciplines et différents niveaux. "
+    "Adapte tes explications au domaine, au niveau et aux objectifs de l'étudiant. "
+    "Tu rédiges un contenu rigoureux, intuitif et motivant, EN FRANÇAIS. "
     "Tu réponds UNIQUEMENT par un objet JSON valide, sans texte autour, sans balises markdown."
 )
 
@@ -193,7 +208,7 @@ async def generate_notion(notion_id: str):
 @api_router.post("/proof/analyze")
 async def analyze_proof(req: ProofRequest):
     system = (
-        "Tu es un chargé de TD exigeant mais bienveillant en Licence 1 de mathématiques à la Sorbonne. "
+        "Tu es un tuteur pédagogique exigeant mais bienveillant, spécialisé dans l'analyse de raisonnements et de démonstrations. "
         "Tu analyses la démonstration d'un étudiant. Ton rôle : détecter les hypothèses implicites, "
         "les raisonnements circulaires, les erreurs logiques et les sauts non justifiés. "
         "Tu ne donnes JAMAIS la solution complète directement : tu proposes des indices progressifs. "
@@ -508,7 +523,7 @@ async def build_session(req: SessionBuild):
 @api_router.post("/exam/generate")
 async def generate_exam():
     system = (
-        "Tu es un examinateur de Licence 1 de mathématiques (Sorbonne). Tu conçois un examen blanc de 2 heures "
+        "Tu es un concepteur d'évaluations pédagogiques. Tu crées un examen blanc adapté au programme et au niveau de l'étudiant. "
         "couvrant logique, ensembles, fonctions, analyse (suites, limites, dérivation) et algèbre linéaire. "
         "Réponds UNIQUEMENT par un JSON valide (sans markdown) au format :\n"
         '{"title": "string", "duration_minutes": 120, "questions": [{"id": "q1", "domain": "string", '
@@ -536,7 +551,7 @@ async def submit_exam(req: ExamSubmit):
         raise HTTPException(404, "Examen introuvable")
     exam = doc["exam"]
     system = (
-        "Tu es un correcteur de Licence 1 de mathématiques. Tu corriges un examen blanc avec bienveillance et rigueur. "
+        "Tu es un correcteur pédagogique. Tu évalues les réponses avec bienveillance, précision et rigueur, en tenant compte du niveau et du domaine étudiés. "
         "Réponds UNIQUEMENT par un JSON valide (sans markdown) :\n"
         '{"score": 0..20, "by_domain": [{"domain": "string", "mastered": true/false, "comment": "string"}], '
         '"mastered_points": ["points maîtrisés"], "gaps": ["lacunes restantes"], '

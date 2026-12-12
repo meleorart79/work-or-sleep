@@ -1,5 +1,5 @@
 # ============================================================
-#  Prépa Maths L1 — Orchestration Docker Compose
+#  Work or Sleep — Orchestration Docker Compose
 #  Démarrage : docker compose up   (ou double-clic run_windows.bat)
 # ============================================================
 
@@ -36,7 +36,7 @@ services:
       AI_OLLAMA_URL: "${AI_OLLAMA_URL:-http://host.docker.internal:11434}"
       AI_MAX_CONCURRENCY: "${AI_MAX_CONCURRENCY:-1}"
       CORS_ORIGINS: "http://localhost:${APP_PORT:-8080}"
-      WEBBUILD_DIR: "/work or sleep/backend/webbuild"
+      WEBBUILD_DIR: "/workorsleep/backend/webbuild"
     ports:
       # Seul port exposé : l'application (API + interface) sur l'hôte
       - "${APP_PORT:-8080}:8001"

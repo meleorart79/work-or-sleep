@@ -42,8 +42,8 @@ export default function Layout({ children }) {
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-md bg-[#3B82F6] flex items-center justify-center font-head font-semibold text-white">π</div>
             <div>
-              <div className="font-head font-semibold text-[#F8FAFC] leading-tight">Prépa Maths</div>
-              <div className="text-xs text-[#94A3B8] font-mono">L1 · Sorbonne</div>
+              <div className="font-head font-semibold text-[#F8FAFC] leading-tight">Work or Sleep</div>
+              <div className="text-xs text-[#94A3B8] font-mono">Assistant d'études</div>
             </div>
           </div>
         </div>
@@ -74,7 +74,7 @@ export default function Layout({ children }) {
       <div className="flex-1 min-w-0">
         <header className="glass sticky top-0 z-30 px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm text-[#94A3B8]">
-            <span className="font-head text-[#F8FAFC]">Prépa Maths L1</span>
+            <span className="font-head text-[#F8FAFC]">Work or Sleep</span>
             <ChevronRight size={14} />
             <span className="capitalize">{location.pathname === "/" ? "Tableau de bord" : location.pathname.split("/")[1]}</span>
           </div>
