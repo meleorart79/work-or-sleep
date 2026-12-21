@@ -37,9 +37,12 @@ services:
       AI_MAX_CONCURRENCY: "${AI_MAX_CONCURRENCY:-1}"
       CORS_ORIGINS: "http://localhost:${APP_PORT:-8080}"
       WEBBUILD_DIR: "/workorsleep/backend/webbuild"
+      APP_TIMEZONE: "${APP_TIMEZONE:-Europe/Paris}"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-}"
+      APP_SECRET: "${APP_SECRET:-}"
     ports:
       # Seul port exposé : l'application (API + interface) sur l'hôte
-      - "${APP_PORT:-8080}:8001"
+      - "127.0.0.1:${APP_PORT:-8080}:8001"
     networks:
       - appnet
     healthcheck:

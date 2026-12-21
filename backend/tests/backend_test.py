@@ -6,6 +6,7 @@ import os
 import time
 import pytest
 import requests
+import concurrent.futures
 
 BASE_URL = os.environ["REACT_APP_BACKEND_URL"].rstrip("/")
 API = f"{BASE_URL}/api"
@@ -450,6 +451,7 @@ class TestEventReminders:
 # ============================================================
 # Profile reset (NEW iter 4) -- MUST run last since it wipes everything
 # ============================================================
+@pytest.mark.destructive
 class TestZReset:
     def test_reset_zeroes_progress(self, client):
         # Ensure we have some progress first
@@ -508,3 +510,44 @@ class TestAIExam:
             assert key in report, f"exam report missing {key}"
         assert isinstance(report["score"], (int, float)) and 0 <= report["score"] <= 20
         assert isinstance(report["recommendations"], list)
+
+
+class TestGuards:
+    def test_foreign_origin_rejected(self, client):
+        r = client.post(f"{API}/section/complete", json={"notion_id": "ensembles", "section": "intro"},
+                        headers={"Origin": "http://evil.example"}, timeout=STD_TIMEOUT)
+        assert r.status_code == 403
+
+    def test_bad_host_rejected(self, client):
+        assert client.get(f"{API}/", headers={"Host": "evil.example"}, timeout=STD_TIMEOUT).status_code == 403
+
+    def test_unknown_api_route_is_404(self, client):
+        assert client.get(f"{API}/nope", timeout=STD_TIMEOUT).status_code == 404
+
+    def test_path_traversal_not_served(self, client):
+        r = client.get(f"{BASE_URL}/%2e%2e/%2e%2e/%2e%2e/etc/passwd", timeout=STD_TIMEOUT)
+        assert "root:" not in r.text
+
+class TestIntegrity:
+    def test_concurrent_sections(self, client):
+        names = [f"TEST_s{i}" for i in range(20)]
+        with concurrent.futures.ThreadPoolExecutor(20) as ex:
+            list(ex.map(lambda s: client.post(f"{API}/section/complete",
+                json={"notion_id": "logique-propositions", "section": s}, timeout=STD_TIMEOUT), names))
+        got = client.get(f"{API}/notion/logique-propositions", timeout=STD_TIMEOUT).json()["completed_sections"]
+        assert all(n in got for n in names)
+
+    def test_bad_oid_404(self, client):
+        assert client.delete(f"{API}/events/not-an-id", timeout=STD_TIMEOUT).status_code == 404
+        assert client.post(f"{API}/errors/not-an-id/toggle", timeout=STD_TIMEOUT).status_code == 404
+        assert client.put(f"{API}/events/not-an-id", json={"title": "x", "date": "2026-01-15"},
+                          timeout=STD_TIMEOUT).status_code == 404
+
+    def test_validation(self, client):
+        assert client.post(f"{API}/quiz/submit", json={"notion_id": "ensembles", "correct": 4, "total": 3},
+                           timeout=STD_TIMEOUT).status_code == 422
+        assert client.post(f"{API}/study/ping", json={"seconds": -5}, timeout=STD_TIMEOUT).status_code == 422
+        assert client.post(f"{API}/events", json={"title": "x", "date": "2026-13-45"},
+                           timeout=STD_TIMEOUT).status_code == 422
+        assert client.post(f"{API}/events", json={"title": "x", "date": "2026-01-15", "start": "10:00", "end": "09:00"},
+                           timeout=STD_TIMEOUT).status_code == 422

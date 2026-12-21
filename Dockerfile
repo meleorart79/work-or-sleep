@@ -55,9 +55,10 @@ WORKDIR /workorsleep/backend
 # Environnement Python déjà construit
 COPY --from=builder /opt/venv /opt/venv
 # Code backend
-COPY backend/server.py backend/curriculum.py backend/ai.py backend/ai_schemas.py ./
+COPY backend/*.py ./
 # Front compilé, servi par FastAPI sur la même origine
 COPY --from=frontend /fe/build ./webbuild
+RUN MONGO_URL=mongodb://localhost:27017 DB_NAME=smoke python -c "import server"
 USER appuser
 EXPOSE 8001
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \

@@ -74,6 +74,24 @@ function AutoExercise({ ex, idx, notionId }) {
   );
 }
 
+function Section({ sk, refs, setActive, children }) {
+    const s = SECTIONS.find((x) => x.key === sk);
+    return (
+        <motion.section
+            ref={(el) => (refs.current[sk] = el)}
+            initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-80px" }}
+            onViewportEnter={() => setActive(sk)}
+            className="scroll-mt-24" data-testid={`section-${sk}`}
+        >
+            <div className="flex items-center gap-2 mb-4">
+                <s.icon size={20} className="text-[#3B82F6]" strokeWidth={1.75} />
+                <h2 className="text-2xl font-head font-medium text-[#F8FAFC]">{s.label}</h2>
+            </div>
+            {children}
+        </motion.section>
+    );
+}
+
 export default function NotionPage() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -141,24 +159,6 @@ export default function NotionPage() {
     const v = content[s.key];
     return v && !(Array.isArray(v) && v.length === 0);
   });
-
-  const Section = ({ sk, children }) => {
-    const s = SECTIONS.find((x) => x.key === sk);
-    return (
-      <motion.section
-        ref={(el) => (refs.current[sk] = el)}
-        initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-80px" }}
-        onViewportEnter={() => setActive(sk)}
-        className="scroll-mt-24" data-testid={`section-${sk}`}
-      >
-        <div className="flex items-center gap-2 mb-4">
-          <s.icon size={20} className="text-[#3B82F6]" strokeWidth={1.75} />
-          <h2 className="text-2xl font-head font-medium text-[#F8FAFC]">{s.label}</h2>
-        </div>
-        {children}
-      </motion.section>
-    );
-  };
 
   return (
     <div className="flex gap-10">

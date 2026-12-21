@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Literal, Optional, Type
 
 import httpx
 import litellm
+import base64, hashlib
+from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 litellm.drop_params = True  # ignore les paramètres non supportés par un fournisseur
@@ -56,6 +58,35 @@ class AIError(Exception):
     def to_detail(self) -> Dict[str, str]:
         return {"code": self.code, "message": self.message, "hint": self.hint}
 
+def _fernet():
+    s = os.environ.get("APP_SECRET", "")
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(s.encode()).digest())) if s else None
+
+def _enc(v: str) -> str:
+    f = _fernet()
+    if f is None:
+        raise AIError("ai_secret_missing", "APP_SECRET manquant : impossible d'enregistrer une clé.", 400,
+                      "Définis APP_SECRET dans .env puis redémarre.")
+    return "enc:" + f.encrypt(v.encode()).decode()
+
+def _dec(v):
+    if not v or not v.startswith("enc:"):
+        return v                      # legacy plaintext, still readable
+    f = _fernet()
+    if f is None:
+        return None
+    try:
+        return f.decrypt(v[4:].encode()).decode()
+    except InvalidToken:
+        return None
+
+async def encrypt_legacy_keys() -> None:
+    if _db is None or _fernet() is None:
+        return
+    keys = ((await _db.settings.find_one({"_id": "ai"})) or {}).get("api_keys") or {}
+    changed = {p: _enc(v) for p, v in keys.items() if v and not v.startswith("enc:")}
+    if changed:
+        await _db.settings.update_one({"_id": "ai"}, {"$set": {f"api_keys.{p}": v for p, v in changed.items()}})
 
 def _map_error(e: Exception, cfg: Dict[str, Any], model: str) -> AIError:
     msg = str(e).lower()
@@ -106,20 +137,19 @@ async def load_config() -> Dict[str, Any]:
         doc = await _db.settings.find_one({"_id": "ai"}) or {}
         doc.pop("_id", None)
         cfg.update({k: v for k, v in doc.items() if v is not None})
+        cfg["api_keys"] = {p: _dec(v) for p, v in (cfg.get("api_keys") or {}).items()}
     return cfg
 
-
 async def save_config(s: AISettingsIn) -> None:
-    cfg = await load_config()
-    keys = dict(cfg.get("api_keys") or {})
+    old = (await _db.settings.find_one({"_id": "ai"})) or {}
+    keys = dict(old.get("api_keys") or {})
     if s.clear_api_key:
         keys.pop(s.provider, None)
     elif s.api_key:
-        keys[s.provider] = s.api_key
+        keys[s.provider] = _enc(s.api_key)
     doc = s.model_dump(exclude={"api_key", "clear_api_key"})
     doc["api_keys"] = keys
     await _db.settings.update_one({"_id": "ai"}, {"$set": doc}, upsert=True)
-
 
 async def public_config() -> Dict[str, Any]:
     cfg = await load_config()

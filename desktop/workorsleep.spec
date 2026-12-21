@@ -2,27 +2,28 @@
 # PyInstaller spec pour WorkOrSleep (application bureau Windows)
 # Lancer depuis la racine du dépôt :  pyinstaller desktop/workorsleep.spec
 import os
+import glob
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 SPEC_DIR = os.path.dirname(os.path.abspath(SPEC))
 ROOT = os.path.abspath(os.path.join(SPEC_DIR, ".."))
 
 datas = [
-    (os.path.join(ROOT, "backend", "server.py"), "backend"),
-    (os.path.join(ROOT, "backend", "curriculum.py"), "backend"),
-    (os.path.join(ROOT, "backend", "ai.py"), "backend"),
-    (os.path.join(ROOT, "backend", "ai_schemas.py"), "backend"),
     (os.path.join(ROOT, "backend", "webbuild"), "webbuild"),
     (os.path.join(SPEC_DIR, "app_config.env"), "."),
     (os.path.join(SPEC_DIR, "vendor", "mongodb"), "mongodb"),
     (os.path.join(SPEC_DIR, "assets", "icon.ico"), "assets"),
 ]
+
 binaries = []
 hiddenimports = []
 
 # Paquets dont il faut embarquer code + données
+for f in sorted(glob.glob(os.path.join(ROOT, "backend", "*.py"))):
+    datas.append((f, "backend"))
+
 for pkg in ["motor", "pymongo", "litellm", "tiktoken", "certifi", "fastapi", "starlette",
-            "uvicorn", "webview"]:            
+            "uvicorn", "webview", "tzdata"]:           
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hiddenimports += h

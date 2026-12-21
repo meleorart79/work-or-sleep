@@ -1,102 +1,98 @@
 import React, { useState, useMemo } from "react";
 import { Slider } from "../components/ui/slider";
-
-// ---- Évaluateur d'expression simple et sûr ----
-function makeFn(expr, param = 1) {
-  const safe = expr
-    .replace(/\^/g, "**")
-    .replace(/x/g, "(x)")
-    .replace(/\ba\b/g, `(${param})`);
-  try {
-    // eslint-disable-next-line no-new-func
-    const f = new Function("x", `with(Math){return ${safe};}`);
-    f(0.1);
-    return f;
-  } catch {
-    return (x) => x;
-  }
-}
+import { compileExpr } from "../lib/expr";
 
 const AXIS = "#64748B";
 const LINE = "#3B82F6";
 const ACCENT = "#F59E0B";
 
-export function FunctionPlot({ expr = "x^2", tangent = false }) {
-  const [a, setA] = useState(1);
-  const [tan, setTan] = useState(1);
-  const W = 480, H = 300, R = 5;
-  const f = useMemo(() => makeFn(expr, a), [expr, a]);
-  const sx = (x) => (x + R) * (W / (2 * R));
-  const sy = (y) => H / 2 - y * (H / (2 * R));
-  const pts = [];
-  for (let x = -R; x <= R; x += 0.1) {
-    const y = f(x);
-    if (isFinite(y) && Math.abs(y) < 50) pts.push(`${sx(x)},${sy(y)}`);
-  }
-  const tanEls = [];
-  if (tangent) {
-    const h = 0.001;
-    const slope = (f(tan + h) - f(tan - h)) / (2 * h);
-    const y0 = f(tan);
-    const tanY = (x) => y0 + slope * (x - tan);
-    tanEls.push(
-      <line key="t" x1={sx(-R)} y1={sy(tanY(-R))} x2={sx(R)} y2={sy(tanY(R))} stroke={ACCENT} strokeWidth="2" strokeDasharray="5 3" />,
-      <circle key="p" cx={sx(tan)} cy={sy(y0)} r="5" fill={ACCENT} />
+function Unrenderable({ expr, reason }) {
+    return (
+        <div className="text-sm text-[#F59E0B]" data-testid="viz-unrenderable">
+            Formule non affichable : <span className="font-mono">{expr}</span> ({reason})
+        </div>
     );
-  }
-  return (
-    <div className="space-y-4">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-md math-grid bg-[#0B0F19]">
-        <line x1="0" y1={H / 2} x2={W} y2={H / 2} stroke={AXIS} strokeWidth="1" />
-        <line x1={W / 2} y1="0" x2={W / 2} y2={H} stroke={AXIS} strokeWidth="1" />
-        <polyline points={pts.join(" ")} fill="none" stroke={LINE} strokeWidth="2.5" />
-        {tanEls}
-      </svg>
-      <div className="text-sm text-[#94A3B8] font-mono">f(x) = {expr}</div>
-      {expr.includes("a") && (
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-[#94A3B8]">paramètre a = {a.toFixed(1)}</span>
-          <Slider data-testid="viz-param-slider" value={[a]} min={-3} max={3} step={0.1} onValueChange={(v) => setA(v[0])} className="w-48" />
+}
+
+export function FunctionPlot({ expr = "x^2", tangent = false }) {
+    const [a, setA] = useState(1);
+    const [tan, setTan] = useState(1);
+    const compiled = useMemo(() => {
+        try { return compileExpr(expr, ["x", "a"]); } catch (e) { return { error: e.message }; }
+    }, [expr]);
+    if (compiled.error) return <Unrenderable expr={expr} reason={compiled.error} />;
+
+    const W = 480, H = 300, R = 5;
+    const f = (x) => compiled.fn({ x, a });
+    const sx = (x) => (x + R) * (W / (2 * R));
+    const sy = (y) => H / 2 - y * (H / (2 * R));
+    const pts = [];
+    for (let x = -R; x <= R; x += 0.1) {
+        const y = f(x);
+        if (isFinite(y) && Math.abs(y) < 50) pts.push(`${sx(x)},${sy(y)}`);
+    }
+    const tanEls = [];
+    if (tangent) {
+        const h = 0.001;
+        const slope = (f(tan + h) - f(tan - h)) / (2 * h);
+        const y0 = f(tan);
+        const tanY = (x) => y0 + slope * (x - tan);
+        tanEls.push(
+            <line key="t" x1={sx(-R)} y1={sy(tanY(-R))} x2={sx(R)} y2={sy(tanY(R))} stroke={ACCENT} strokeWidth="2" strokeDasharray="5 3" />,
+            <circle key="p" cx={sx(tan)} cy={sy(y0)} r="5" fill={ACCENT} />
+        );
+    }
+    return (
+        <div className="space-y-4">
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-md math-grid bg-[#0B0F19]">
+                <line x1="0" y1={H / 2} x2={W} y2={H / 2} stroke={AXIS} strokeWidth="1" />
+                <line x1={W / 2} y1="0" x2={W / 2} y2={H} stroke={AXIS} strokeWidth="1" />
+                <polyline points={pts.join(" ")} fill="none" stroke={LINE} strokeWidth="2.5" />
+                {tanEls}
+            </svg>
+            <div className="text-sm text-[#94A3B8] font-mono">f(x) = {expr}</div>
+            {compiled.vars.has("a") && (
+                <div className="flex items-center gap-4">
+                    <span className="text-sm text-[#94A3B8]">paramètre a = {a.toFixed(1)}</span>
+                    <Slider data-testid="viz-param-slider" value={[a]} min={-3} max={3} step={0.1} onValueChange={(v) => setA(v[0])} className="w-48" />
+                </div>
+            )}
+            {tangent && (
+                <div className="flex items-center gap-4">
+                    <span className="text-sm text-[#94A3B8]">point tangent x = {tan.toFixed(1)}</span>
+                    <Slider data-testid="viz-tangent-slider" value={[tan]} min={-4} max={4} step={0.1} onValueChange={(v) => setTan(v[0])} className="w-48" />
+                </div>
+            )}
         </div>
-      )}
-      {tangent && (
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-[#94A3B8]">point tangent x = {tan.toFixed(1)}</span>
-          <Slider data-testid="viz-tangent-slider" value={[tan]} min={-4} max={4} step={0.1} onValueChange={(v) => setTan(v[0])} className="w-48" />
-        </div>
-      )}
-    </div>
-  );
+    );
 }
 
 export function SequencePlot({ expr = "1/n" }) {
-  const W = 480, H = 300;
-  const f = useMemo(() => {
-    const safe = expr.replace(/\^/g, "**").replace(/n/g, "(n)");
-    try { // eslint-disable-next-line no-new-func
-      return new Function("n", `with(Math){return ${safe};}`);
-    } catch { return (n) => 1 / n; }
-  }, [expr]);
-  const N = 20;
-  const vals = Array.from({ length: N }, (_, i) => f(i + 1)).filter(isFinite);
-  const maxV = Math.max(...vals.map(Math.abs), 1);
-  const sx = (n) => 40 + (n / N) * (W - 60);
-  const sy = (y) => H / 2 - (y / maxV) * (H / 2 - 20);
-  return (
-    <div className="space-y-3">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-md math-grid bg-[#0B0F19]">
-        <line x1="40" y1={H / 2} x2={W - 20} y2={H / 2} stroke={AXIS} />
-        <line x1="40" y1="10" x2="40" y2={H - 10} stroke={AXIS} />
-        {vals.map((y, i) => (
-          <g key={i}>
-            <line x1={sx(i + 1)} y1={H / 2} x2={sx(i + 1)} y2={sy(y)} stroke="rgba(59,130,246,0.3)" />
-            <circle cx={sx(i + 1)} cy={sy(y)} r="4" fill={LINE} />
-          </g>
-        ))}
-      </svg>
-      <div className="text-sm text-[#94A3B8] font-mono">uₙ = {expr}</div>
-    </div>
-  );
+    const W = 480, H = 300;
+    const compiled = useMemo(() => {
+        try { return compileExpr(expr, ["n"]); } catch (e) { return { error: e.message }; }
+    }, [expr]);
+    if (compiled.error) return <Unrenderable expr={expr} reason={compiled.error} />;
+    const N = 20;
+    const vals = Array.from({ length: N }, (_, i) => compiled.fn({ n: i + 1 })).filter(isFinite);
+    const maxV = Math.max(...vals.map(Math.abs), 1);
+    const sx = (n) => 40 + (n / N) * (W - 60);
+    const sy = (y) => H / 2 - (y / maxV) * (H / 2 - 20);
+    return (
+        <div className="space-y-3">
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-md math-grid bg-[#0B0F19]">
+                <line x1="40" y1={H / 2} x2={W - 20} y2={H / 2} stroke={AXIS} />
+                <line x1="40" y1="10" x2="40" y2={H - 10} stroke={AXIS} />
+                {vals.map((y, i) => (
+                    <g key={i}>
+                        <line x1={sx(i + 1)} y1={H / 2} x2={sx(i + 1)} y2={sy(y)} stroke="rgba(59,130,246,0.3)" />
+                        <circle cx={sx(i + 1)} cy={sy(y)} r="4" fill={LINE} />
+                    </g>
+                ))}
+            </svg>
+            <div className="text-sm text-[#94A3B8] font-mono">uₙ = {expr}</div>
+        </div>
+    );
 }
 
 export function LinearTransform() {

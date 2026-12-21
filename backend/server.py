@@ -3,7 +3,15 @@ import json
 import logging
 import ai
 import asyncio
+import re
 
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+from fastapi.responses import JSONResponse
+from bson import ObjectId
+from bson.errors import InvalidId
+from pymongo import ReturnDocument
+from pydantic import BaseModel, Field, field_validator, model_validator
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -24,6 +32,23 @@ db = client[os.environ['DB_NAME']]
 ai.init(db)
 
 app = FastAPI()
+APP_TZ = ZoneInfo(os.environ.get("APP_TIMEZONE", "Europe/Paris"))
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", *filter(None, os.environ.get("ALLOWED_HOSTS", "").split(","))}
+ALLOWED_ORIGINS = set(filter(None, os.environ.get("CORS_ORIGINS", "").split(",")))
+
+@app.middleware("http")
+async def same_origin_guard(request, call_next):
+    host = request.headers.get("host", "")
+    if host.split(":")[0] not in ALLOWED_HOSTS:               # DNS rebinding
+        return JSONResponse({"detail": "host refused"}, 403)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        same_origin = bool(origin) and urlparse(origin).netloc == host
+        if origin and not (same_origin or origin in ALLOWED_ORIGINS):
+            return JSONResponse({"detail": "origin refused"}, 403)
+        if not origin and request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "origin refused"}, 403)
+    return await call_next(request)
 api_router = APIRouter(prefix="/api")
 
 PROFILE_ID = "default"  # profil local unique
@@ -37,15 +62,21 @@ class ProofRequest(BaseModel):
 
 class QuizSubmit(BaseModel):
     notion_id: str
-    correct: int
-    total: int
+    correct: int = Field(ge=0)
+    total: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _correct_le_total(self):
+        if self.correct > self.total:
+            raise ValueError("correct > total")
+        return self
 
 class SectionProgress(BaseModel):
     notion_id: str
     section: str
 
 class StudyPing(BaseModel):
-    seconds: int = 60
+    seconds: int = Field(60, ge=1, le=86400)   # bound = one day
 
 class ErrorEntry(BaseModel):
     notion_id: str
@@ -64,6 +95,21 @@ class ExamSubmit(BaseModel):
 # ----------------------------- Utilitaires -----------------------------
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
+
+def local_now():
+    return datetime.now(APP_TZ)
+
+def local_day(days_ago: int = 0) -> str:   # negative = future
+    return (local_now() - timedelta(days=days_ago)).strftime("%Y-%m-%d")
+
+def local_today() -> str:
+    return local_day(0)
+
+def parse_oid(s: str) -> ObjectId:
+    try:
+        return parse_oid(s)
+    except (InvalidId, TypeError):
+        raise HTTPException(404, "Introuvable")
 
 async def get_profile():
     defaults = {
@@ -249,49 +295,45 @@ async def analyze_proof(req: ProofRequest):
 # ----------------------------- Progression / Maîtrise -----------------------------
 @api_router.post("/quiz/submit")
 async def submit_quiz(req: QuizSubmit):
-    prof = await get_profile()
     ratio = req.correct / req.total if req.total else 0
-    current = prof["mastery"].get(req.notion_id, 0)
-    # moyenne glissante pondérée
-    new_mastery = round(current * 0.5 + ratio * 100 * 0.5) if current else round(ratio * 100)
-    prof["mastery"][req.notion_id] = new_mastery
-    interval = review_interval(new_mastery)
-    next_review = (datetime.now(timezone.utc) + timedelta(days=interval)).isoformat()
-    prof["reviews"][req.notion_id] = next_review
-    prof.setdefault("quiz_history", []).append({
-        "notion_id": req.notion_id, "ratio": ratio, "date": now_iso()
-    })
-    await db.profiles.update_one({"_id": PROFILE_ID}, {"$set": {
-        "mastery": prof["mastery"], "reviews": prof["reviews"], "quiz_history": prof["quiz_history"]
-    }})
-    return {"mastery": new_mastery, "next_review_days": interval, "next_review": next_review}
+    for _ in range(5):   # guarded update: retry if the same notion changed under us
+        prof = await get_profile()
+        mastery = prof.get("mastery", {})
+        current = mastery.get(req.notion_id, 0)
+        new_mastery = round(current * 0.5 + ratio * 100 * 0.5) if current else round(ratio * 100)
+        interval = review_interval(new_mastery)
+        next_review = (datetime.now(timezone.utc) + timedelta(days=interval)).isoformat()
+        guard = {"_id": PROFILE_ID,
+                 f"mastery.{req.notion_id}": current if req.notion_id in mastery else {"$exists": False}}
+        entry = {"notion_id": req.notion_id, "ratio": ratio, "date": now_iso()}
+        res = await db.profiles.update_one(guard, {
+            "$set": {f"mastery.{req.notion_id}": new_mastery, f"reviews.{req.notion_id}": next_review},
+            "$push": {"quiz_history": entry}})
+        if res.matched_count:
+            return {"mastery": new_mastery, "next_review_days": interval, "next_review": next_review}
+    raise HTTPException(409, "Conflit de mise à jour, réessaie.")
 
 @api_router.post("/section/complete")
 async def complete_section(req: SectionProgress):
-    prof = await get_profile()
-    done = set(prof["sections_done"].get(req.notion_id, []))
-    done.add(req.section)
-    prof["sections_done"][req.notion_id] = list(done)
-    await db.profiles.update_one({"_id": PROFILE_ID}, {"$set": {"sections_done": prof["sections_done"]}})
-    return {"completed_sections": list(done)}
+    await get_profile()
+    await db.profiles.update_one({"_id": PROFILE_ID},
+        {"$addToSet": {f"sections_done.{req.notion_id}": req.section}})
+    prof = await db.profiles.find_one({"_id": PROFILE_ID}, {f"sections_done.{req.notion_id}": 1})
+    return {"completed_sections": prof.get("sections_done", {}).get(req.notion_id, [])}
 
 @api_router.post("/study/ping")
 async def study_ping(req: StudyPing):
     prof = await get_profile()
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    log = prof.get("study_log", {})
-    log[today] = log.get(today, 0) + req.seconds
-    total = prof.get("study_seconds", 0) + req.seconds
-    # streak
+    today = local_today()
     streak = prof.get("streak", 0)
     last = prof.get("last_study_day")
     if last != today:
-        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
-        streak = streak + 1 if last == yesterday else 1
-    await db.profiles.update_one({"_id": PROFILE_ID}, {"$set": {
-        "study_log": log, "study_seconds": total, "streak": streak, "last_study_day": today
-    }})
-    return {"streak": streak, "study_seconds": total}
+        streak = streak + 1 if last == local_day(1) else 1
+    await db.profiles.update_one({"_id": PROFILE_ID}, {
+        "$inc": {f"study_log.{today}": req.seconds, "study_seconds": req.seconds},
+        "$set": {"streak": streak, "last_study_day": today}})
+    prof = await db.profiles.find_one({"_id": PROFILE_ID}, {"study_seconds": 1})
+    return {"streak": streak, "study_seconds": prof["study_seconds"]}
 
 # ----------------------------- Carnet d'erreurs -----------------------------
 @api_router.get("/errors")
@@ -311,18 +353,16 @@ async def add_error(req: ErrorEntry):
 
 @api_router.post("/errors/{error_id}/toggle")
 async def toggle_error(error_id: str):
-    from bson import ObjectId
-    doc = await db.errors.find_one({"_id": ObjectId(error_id)})
+    doc = await db.errors.find_one({"_id": parse_oid(error_id)})
     if not doc:
         raise HTTPException(404, "Entrée introuvable")
     new_val = not doc.get("resolved", False)
-    await db.errors.update_one({"_id": ObjectId(error_id)}, {"$set": {"resolved": new_val}})
+    await db.errors.update_one({"_id": parse_oid(error_id)}, {"$set": {"resolved": new_val}})
     return {"resolved": new_val}
 
 @api_router.delete("/errors/{error_id}")
 async def delete_error(error_id: str):
-    from bson import ObjectId
-    await db.errors.delete_one({"_id": ObjectId(error_id)})
+    await db.errors.delete_one({"_id": parse_oid(error_id)})
     return {"ok": True}
 
 # ----------------------------- Tableau de bord -----------------------------
@@ -368,13 +408,13 @@ async def dashboard():
     log = prof.get("study_log", {})
     days = []
     for i in range(6, -1, -1):
-        d = (datetime.now(timezone.utc) - timedelta(days=i)).strftime("%Y-%m-%d")
+        d = local_day(i)
         days.append({"day": d[5:], "minutes": round(log.get(d, 0) / 60)})
 
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = local_today()
     studied_today = round(log.get(today, 0) / 60)
     available_today = prof.get("available_today") if prof.get("available_date") == today else None
-    week_minutes = sum(round(log.get((datetime.now(timezone.utc) - timedelta(days=i)).strftime("%Y-%m-%d"), 0) / 60) for i in range(7))
+    week_minutes = sum(round(log.get(local_today(i), 0) / 60) for i in range(7))
     weekly_recommended = 420  # ~1h/jour recommandé
     weekly_remaining = max(0, weekly_recommended - week_minutes)
     weekly_time_percent = min(100, round(week_minutes / weekly_recommended * 100)) if weekly_recommended else 0
@@ -507,7 +547,7 @@ async def build_session(req: SessionBuild):
     total = sum(b["minutes"] for b in blocks)
 
     # enregistrer le temps disponible du jour
-    today = now.strftime("%Y-%m-%d")
+    today = local_today()
     await db.profiles.update_one({"_id": PROFILE_ID}, {"$set": {"available_today": minutes, "available_date": today}})
 
     return {
@@ -545,8 +585,7 @@ async def generate_exam():
 
 @api_router.post("/exam/submit")
 async def submit_exam(req: ExamSubmit):
-    from bson import ObjectId
-    doc = await db.exams.find_one({"_id": ObjectId(req.exam_id)})
+    doc = await db.exams.find_one({"_id": parse_oid(req.exam_id)})
     if not doc:
         raise HTTPException(404, "Examen introuvable")
     exam = doc["exam"]
@@ -583,6 +622,8 @@ async def submit_exam(req: ExamSubmit):
     return report
 
 # ----------------------------- Calendrier -----------------------------
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
 class EventModel(BaseModel):
     title: str
     description: str = ""
@@ -592,6 +633,27 @@ class EventModel(BaseModel):
     category: str = "etude"      # etude | revision | examen | pause | perso
     color: str = "#3B82F6"
     reminders: List[dict] = []   # extensible : [{"type":"notification","offset_min":10}]
+    @field_validator("date")
+    @classmethod
+    def _date_ok(cls, v):
+        try:
+            datetime.strptime(v, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("date invalide (YYYY-MM-DD)")
+        return v
+
+    @field_validator("start", "end")
+    @classmethod
+    def _time_ok(cls, v):
+        if not _HHMM.match(v):
+            raise ValueError("heure invalide (HH:MM)")
+        return v
+
+    @model_validator(mode="after")
+    def _end_after_start(self):
+        if self.end <= self.start:
+            raise ValueError("la fin doit suivre le début")
+        return self
 
 def _event_out(doc):
     doc["id"] = str(doc.pop("_id"))
@@ -615,17 +677,15 @@ async def create_event(req: EventModel):
 
 @api_router.put("/events/{event_id}")
 async def update_event(event_id: str, req: EventModel):
-    from bson import ObjectId
-    r = await db.events.update_one({"_id": ObjectId(event_id)}, {"$set": req.model_dump()})
+    r = await db.events.update_one({"_id": parse_oid(event_id)}, {"$set": req.model_dump()})
     if r.matched_count == 0:
         raise HTTPException(404, "Événement introuvable")
-    doc = await db.events.find_one({"_id": ObjectId(event_id)})
+    doc = await db.events.find_one({"_id": parse_oid(event_id)})
     return _event_out(doc)
 
 @api_router.delete("/events/{event_id}")
 async def delete_event(event_id: str):
-    from bson import ObjectId
-    await db.events.delete_one({"_id": ObjectId(event_id)})
+    await db.events.delete_one({"_id": parse_oid(event_id)})
     return {"ok": True}
 
 # ----------------------------- Pomodoro -----------------------------
@@ -651,12 +711,11 @@ async def set_pomodoro(req: PomodoroSettings):
 
 @api_router.post("/pomodoro/complete")
 async def complete_pomodoro(req: StudyPing):
-    """Marque une session de travail terminée : incrémente les cycles et compte le temps d'étude."""
-    prof = await get_profile()
-    cycles = prof.get("pomodoro_cycles", 0) + 1
-    await db.profiles.update_one({"_id": PROFILE_ID}, {"$set": {"pomodoro_cycles": cycles}})
-    await study_ping(req)  # réutilise la logique de temps travaillé + streak
-    return {"completed_cycles": cycles}
+    await get_profile()
+    doc = await db.profiles.find_one_and_update({"_id": PROFILE_ID},
+        {"$inc": {"pomodoro_cycles": 1}}, return_document=ReturnDocument.AFTER)
+    await study_ping(req)
+    return {"completed_cycles": doc["pomodoro_cycles"]}
 
 # ----------------------------- Réinitialisation -----------------------------
 @api_router.post("/profile/reset")
@@ -682,7 +741,7 @@ async def weekly_recap():
 
     per_day, week_minutes = [], 0
     for i in range(6, -1, -1):
-        d = (now - timedelta(days=i)).strftime("%Y-%m-%d")
+        d = local_day(i)
         m = round(log.get(d, 0) / 60)
         week_minutes += m
         per_day.append({"day": d[5:], "minutes": m})
@@ -693,8 +752,8 @@ async def weekly_recap():
     fragile = sorted(started, key=lambda n: mastery.get(n["id"], 0))[:3]
     fragile = [{"id": n["id"], "title": n["title"], "mastery": round(mastery.get(n["id"], 0))} for n in fragile]
 
-    today = now.strftime("%Y-%m-%d")
-    end = (now + timedelta(days=7)).strftime("%Y-%m-%d")
+    today = local_today()
+    end = local_day(-7)
     upcoming = await db.events.find({"date": {"$gte": today, "$lte": end}}).sort("date", 1).to_list(50)
     upcoming = [{"title": e["title"], "date": e["date"], "start": e["start"], "color": e.get("color", "#3B82F6")} for e in upcoming]
 
@@ -716,6 +775,18 @@ async def weekly_recap():
         "upcoming_events": upcoming,
         "reviews_due": reviews_due,
     }
+
+@app.on_event("startup")
+async def _startup():
+    await ai.encrypt_legacy_keys()
+
+@api_router.put("/ai/settings")
+async def put_ai_settings(req: ai.AISettingsIn):
+    try:
+        await ai.save_config(req)
+    except ai.AIError as e:
+        raise HTTPException(e.status, detail=e.to_detail())
+    return await ai.public_config()
 
 @api_router.get("/ai/settings")
 async def get_ai_settings():
@@ -742,7 +813,7 @@ app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=False,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=sorted(ALLOWED_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -753,17 +824,17 @@ logger = logging.getLogger(__name__)
 # No-op dans le cloud : le dossier "webbuild" n'existe que dans l'application packagée.
 WEB_DIR = Path(os.environ.get("WEBBUILD_DIR", str(ROOT_DIR / "webbuild")))
 if WEB_DIR.is_dir():
-    from fastapi.staticfiles import StaticFiles
-    from fastapi.responses import FileResponse
+    WEB_ROOT = WEB_DIR.resolve()
 
     @app.get("/{full_path:path}")
     async def spa_fallback(full_path: str):
-        candidate = WEB_DIR / full_path
-        if full_path and candidate.is_file():
-            return FileResponse(str(candidate))
-        return FileResponse(str(WEB_DIR / "index.html"))
-
-    app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(404, "Not found")
+        if full_path:
+            candidate = (WEB_ROOT / full_path).resolve()
+            if candidate.is_file() and candidate.is_relative_to(WEB_ROOT):
+                return FileResponse(str(candidate))
+        return FileResponse(str(WEB_ROOT / "index.html"))
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
