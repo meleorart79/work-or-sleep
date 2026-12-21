@@ -151,7 +151,7 @@ export default function Dashboard() {
           <div className="text-2xl font-head text-[#3B82F6]">{d.global_progress}%</div>
         </div>
         <Progress value={d.global_progress} className="h-2 bg-[#0B0F19]" />
-        <div className="text-xs text-[#94A3B8] mt-3">{d.notions_completed} / {d.notions_total} notions complétées</div>
+        <div className="text-xs text-[#94A3B8] mt-3">{d.notions_completed} / {d.notions_total} notions parcourues (sections ouvertes, ce n'est pas la maîtrise)</div>
       </motion.div>
 
       {/* Stats rapides */}

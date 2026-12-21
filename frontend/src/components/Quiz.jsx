@@ -12,14 +12,16 @@ export default function Quiz({ notionId, questions, onDone }) {
   const [correctCount, setCorrectCount] = useState(0);
   const [finished, setFinished] = useState(false);
   const [mastery, setMastery] = useState(null);
+  const [results, setResults] = useState([]);
 
   const q = questions[idx];
 
   const choose = (i) => {
-    if (answered) return;
-    setSelected(i);
-    setAnswered(true);
-    if (i === q.correct) setCorrectCount((c) => c + 1);
+      if (answered) return;
+      const ok = i === q.correct;
+      setSelected(i); setAnswered(true);
+      if (ok) setCorrectCount((c) => c + 1);
+      setResults((r) => [...r, { item_id: `${notionId}:q${idx}`, correct: ok, selected: i, hints_used: 0 }]);
   };
 
   const next = async () => {
@@ -27,7 +29,11 @@ export default function Quiz({ notionId, questions, onDone }) {
       setIdx(idx + 1); setSelected(null); setAnswered(false);
     } else {
       const finalCorrect = correctCount;
-      const r = await api.submitQuiz({ notion_id: notionId, correct: finalCorrect, total: questions.length });
+      const r = await api.submitQuiz({ notion_id: notionId, correct: finalCorrect, total: questions.length, answers: results });
+      await Promise.all(results.map((res, k) => res.correct ? null : api.addError({
+          notion_id: notionId, kind: "confusion", source: "quiz",
+          text: `Quiz : ${questions[k].question} (bonne réponse : ${questions[k].options[questions[k].correct]})`,
+      }).catch(() => { })));
       setMastery(r);
       setFinished(true);
       onDone && onDone(r);
@@ -41,7 +47,7 @@ export default function Quiz({ notionId, questions, onDone }) {
   };
 
   const restart = () => {
-    setIdx(0); setSelected(null); setAnswered(false); setCorrectCount(0); setFinished(false); setMastery(null);
+      setIdx(0); setSelected(null); setAnswered(false); setCorrectCount(0); setFinished(false); setMastery(null); setResults([]);
   };
 
   if (finished) {

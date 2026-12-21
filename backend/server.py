@@ -18,10 +18,12 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional, Any, Dict
+from typing import List, Optional, Any, Dict, Literal
 from datetime import datetime, timezone, timedelta
 from curriculum import CURRICULUM, CONTENT, all_notions, find_notion
 from ai_schemas import NotionPartA, NotionPartB, ProofAnalysis, Exam, ExamReport
+from session_plan import template_for
+from grading import grade_qcm, final_score
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -60,16 +62,29 @@ class ProofRequest(BaseModel):
     proof: str
     hints_used: int = 0
 
+class QuizAnswer(BaseModel):
+    item_id: str
+    correct: bool
+    selected: Optional[int] = None
+    hints_used: int = Field(0, ge=0)
+
 class QuizSubmit(BaseModel):
     notion_id: str
     correct: int = Field(ge=0)
     total: int = Field(ge=0)
+    answers: Optional[List[QuizAnswer]] = None
 
     @model_validator(mode="after")
-    def _correct_le_total(self):
+    def _consistent(self):
         if self.correct > self.total:
             raise ValueError("correct > total")
+        if self.answers is not None and (len(self.answers) != self.total
+                or sum(a.correct for a in self.answers) != self.correct):
+            raise ValueError("answers incohérents avec correct/total")
         return self
+
+class BlockStatus(BaseModel):
+    status: Literal["in_progress", "done", "skipped"]
 
 class SectionProgress(BaseModel):
     notion_id: str
@@ -141,6 +156,9 @@ def review_interval(mastery):
     if mastery < 90:
         return 7
     return 14
+
+def current_streak(prof):
+    return prof.get("streak", 0) if prof.get("last_study_day") in (local_today(), local_day(1)) else 0
 
 # ----------------------------- Curriculum -----------------------------
 @api_router.get("/")
@@ -306,6 +324,8 @@ async def submit_quiz(req: QuizSubmit):
         guard = {"_id": PROFILE_ID,
                  f"mastery.{req.notion_id}": current if req.notion_id in mastery else {"$exists": False}}
         entry = {"notion_id": req.notion_id, "ratio": ratio, "date": now_iso()}
+        if req.answers is not None:
+            entry["answers"] = [a.model_dump() for a in req.answers]
         res = await db.profiles.update_one(guard, {
             "$set": {f"mastery.{req.notion_id}": new_mastery, f"reviews.{req.notion_id}": next_review},
             "$push": {"quiz_history": entry}})
@@ -325,7 +345,7 @@ async def complete_section(req: SectionProgress):
 async def study_ping(req: StudyPing):
     prof = await get_profile()
     today = local_today()
-    streak = prof.get("streak", 0)
+    streak = current_streak(prof)
     last = prof.get("last_study_day")
     if last != today:
         streak = streak + 1 if last == local_day(1) else 1
@@ -427,7 +447,7 @@ async def dashboard():
         "global_progress": avg,
         "by_domain": by_domain,
         "by_week": by_week,
-        "streak": prof.get("streak", 0),
+        "streak": current_streak(prof),
         "study_minutes_total": round(prof.get("study_seconds", 0) / 60),
         "study_days": days,
         "fragile": fragile,
@@ -455,14 +475,6 @@ def _current_week(prof):
 class SessionBuild(BaseModel):
     minutes: int
 
-SESSION_TEMPLATES = {
-    30: [("errors", 5), ("learn", 15), ("quiz", 5), ("summary", 5)],
-    45: [("errors", 5), ("learn", 15), ("exercises", 15), ("quiz", 5), ("summary", 5)],
-    60: [("errors", 5), ("learn", 20), ("exercises", 20), ("proof", 10), ("quiz", 5)],
-    90: [("learn", 25), ("guided", 15), ("autonomous", 15), ("proof", 15), ("quiz", 10), ("review", 10)],
-    120: [("learn", 25), ("guided", 15), ("autonomous", 15), ("proof", 15), ("quiz", 10), ("review", 10), ("mini_exam", 25)],
-}
-
 BLOCK_META = {
     "errors": {"label": "Rappel des erreurs fréquentes", "icon": "NotebookPen", "route": "/carnet"},
     "learn": {"label": "Nouvelle notion", "icon": "BookOpen", "section": "definition"},
@@ -475,13 +487,6 @@ BLOCK_META = {
     "review": {"label": "Révision espacée prioritaire", "icon": "Repeat", "section": "quiz"},
     "mini_exam": {"label": "Mini-TD / extrait d'examen blanc", "icon": "GraduationCap", "route": "/examen"},
 }
-
-def _pick_template(minutes):
-    chosen = 30
-    for k in sorted(SESSION_TEMPLATES):
-        if minutes >= k:
-            chosen = k
-    return chosen
 
 @api_router.post("/session/build")
 async def build_session(req: SessionBuild):
@@ -509,7 +514,7 @@ async def build_session(req: SessionBuild):
 
     errors_count = await db.errors.count_documents({"resolved": False})
 
-    template = list(SESSION_TEMPLATES[_pick_template(minutes)])
+    template = template_for(minutes)
     # durée personnalisée plus longue : ajouter un extrait d'examen blanc
     base_total = sum(m for _, m in template)
     if minutes - base_total >= 20 and not any(t == "mini_exam" for t, _ in template):
@@ -521,7 +526,7 @@ async def build_session(req: SessionBuild):
         if t == "errors" and errors_count == 0:
             t = "review"
         meta = BLOCK_META[t]
-        block = {"id": f"b{i}", "type": t, "label": meta["label"], "icon": meta["icon"], "minutes": mn}
+        block = {"id": f"b{i}", "type": t, "label": meta["label"], "icon": meta["icon"], "minutes": mn, "status": "todo"}
         if t in ("errors",):
             block["route"] = meta["route"]
             block["detail"] = f"{errors_count} point(s) à retravailler dans ton carnet d'erreurs."
@@ -550,14 +555,25 @@ async def build_session(req: SessionBuild):
     today = local_today()
     await db.profiles.update_one({"_id": PROFILE_ID}, {"$set": {"available_today": minutes, "available_date": today}})
 
-    return {
-        "minutes": minutes,
-        "total_planned": total,
-        "main_notion": main["title"],
-        "blocks": blocks,
-        "created_at": now_iso(),
-    }
+    res = await db.sessions.insert_one({"minutes": minutes, "total_planned": total, "main_notion": main["title"],
+                                        "blocks": blocks, "created_at": now_iso()})
+    return {"id": str(res.inserted_id), "minutes": minutes, "total_planned": total,
+            "main_notion": main["title"], "blocks": blocks, "created_at": now_iso()}
 
+@api_router.get("/session/{session_id}")
+async def get_session(session_id: str):
+    doc = await db.sessions.find_one({"_id": parse_oid(session_id)})
+    if not doc:
+        raise HTTPException(404, "Séance introuvable")
+    doc["id"] = str(doc.pop("_id"))
+    return doc
+
+@api_router.post("/session/{session_id}/block/{block_id}")
+async def set_block_status(session_id: str, block_id: str, req: BlockStatus):
+    match = {"id": block_id, "status": "todo"} if req.status == "in_progress" else {"id": block_id}
+    await db.sessions.update_one({"_id": parse_oid(session_id), "blocks": {"$elemMatch": match}},
+                                 {"$set": {"blocks.$.status": req.status}})
+    return await get_session(session_id)   # 404 if the session doesn't exist; re-opening a done block is a no-op
 
 # ----------------------------- Examen blanc -----------------------------
 @api_router.post("/exam/generate")
@@ -589,35 +605,30 @@ async def submit_exam(req: ExamSubmit):
     if not doc:
         raise HTTPException(404, "Examen introuvable")
     exam = doc["exam"]
+    qcm_earned, qcm_total, qcm_detail = grade_qcm(exam, req.answers)
+    written = [q for q in exam["questions"] if q.get("type") != "qcm"]
     system = (
-        "Tu es un correcteur pédagogique. Tu évalues les réponses avec bienveillance, précision et rigueur, en tenant compte du niveau et du domaine étudiés. "
+        "Tu es un correcteur pédagogique. Tu évalues UNIQUEMENT les réponses rédigées, avec bienveillance, précision et rigueur, "
+        "en tenant compte du niveau et du domaine étudiés. Les QCM sont déjà corrigés par le système : ne les note pas. "
         "Réponds UNIQUEMENT par un JSON valide (sans markdown) :\n"
-        '{"score": 0..20, "by_domain": [{"domain": "string", "mastered": true/false, "comment": "string"}], '
+        '{"per_question": [{"question_id": "string", "points_awarded": 0, "comment": "string"}], '
+        '"by_domain": [{"domain": "string", "mastered": true/false, "comment": "string"}], '
         '"mastered_points": ["points maîtrisés"], "gaps": ["lacunes restantes"], '
         '"recommendations": ["recommandations ciblées avant la rentrée"], "verdict": "bilan global motivant"}'
     )
-    qa = []
-    for q in exam["questions"]:
-        ans = req.answers.get(q["id"], "(sans réponse)")
-        expected = q.get("expected", "")
-        if q.get("type") == "qcm" and q.get("options"):
-            opts = q["options"]
-            try:
-                given = f"option {int(ans) + 1} : {opts[int(ans)]}"
-            except (ValueError, IndexError):
-                given = "(sans réponse)"
-            c = q.get("correct")
-            if isinstance(c, int) and 0 <= c < len(opts):
-                expected = f"option {c + 1} : {opts[c]}"
-        else:
-            given = ans
-        qa.append(f"[{q['domain']} /{q.get('points',0)}pts] {q['question']}\n"
-                  f"Réponse étudiant : {given}\nAttendu : {expected}")
-    prompt = "Corrige cet examen et produis un rapport détaillé :\n\n" + "\n\n".join(qa)
+    qa = [f"[id={q['id']} · {q['domain']} · /{q.get('points', 0)} pts] {q['question']}\n"
+          f"Réponse étudiant : {req.answers.get(q['id'], '(sans réponse)')}\nAttendu : {q.get('expected', '')}"
+          for q in written]
+    ctx = "\n".join(f"- [{d['domain']}] {'juste' if d['correct'] else 'faux'}" for d in qcm_detail)
+    prompt = ("Résultats QCM (contexte, déjà notés) :\n" + ctx +
+              "\n\nQuestions rédigées à corriger :\n\n" + "\n\n".join(qa))
     try:
         report = await ai.complete_json(system, prompt, ExamReport, task="exam_grade")
     except ai.AIError as e:
         raise HTTPException(e.status, detail=e.to_detail())
+    awarded = {r["question_id"]: r["points_awarded"] for r in report.get("per_question", [])}
+    report["score"] = final_score(exam, qcm_earned, awarded)
+    report["qcm"] = {"earned": qcm_earned, "total": qcm_total, "detail": qcm_detail}
     await db.exam_reports.insert_one({"exam_id": req.exam_id, "report": report, "created_at": now_iso()})
     return report
 
@@ -770,7 +781,7 @@ async def weekly_recap():
         "notions_started": len(started),
         "notions_mastered": len(mastered),
         "avg_mastery": avg,
-        "streak": prof.get("streak", 0),
+        "streak": current_streak(prof),
         "fragile": fragile,
         "upcoming_events": upcoming,
         "reviews_due": reviews_due,

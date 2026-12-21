@@ -32,6 +32,8 @@ export const api = {
   // Reset & récapitulatif
   resetProfile: () => http.post("/profile/reset").then((r) => r.data),
   recap: () => http.get("/recap").then((r) => r.data),
+  session: (id) => http.get(`/session/${id}`).then((r) => r.data),
+  setBlockStatus: (id, blockId, status) => http.post(`/session/${id}/block/${blockId}`, { status }).then((r) => r.data),
   // IA
   aiSettings: () => http.get("/ai/settings").then((r) => r.data),
   saveAiSettings: (p) => http.put("/ai/settings", p).then((r) => r.data),

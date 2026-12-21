@@ -551,3 +551,17 @@ class TestIntegrity:
                            timeout=STD_TIMEOUT).status_code == 422
         assert client.post(f"{API}/events", json={"title": "x", "date": "2026-01-15", "start": "10:00", "end": "09:00"},
                            timeout=STD_TIMEOUT).status_code == 422
+
+class TestSessionPersistence:
+    def test_open_does_not_complete_and_state_persists(self, client):
+        s = client.post(f"{API}/session/build", json={"minutes": 45}, timeout=STD_TIMEOUT).json()
+        sid, bid = s["id"], s["blocks"][0]["id"]
+        url = f"{API}/session/{sid}/block/{bid}"
+        assert client.post(url, json={"status": "in_progress"}, timeout=STD_TIMEOUT).json()["blocks"][0]["status"] == "in_progress"
+        assert client.post(url, json={"status": "done"}, timeout=STD_TIMEOUT).json()["blocks"][0]["status"] == "done"
+        client.post(url, json={"status": "in_progress"}, timeout=STD_TIMEOUT)      # re-opening must not undo
+        assert client.get(f"{API}/session/{sid}", timeout=STD_TIMEOUT).json()["blocks"][0]["status"] == "done"
+
+    def test_ten_minutes_is_not_thirty(self, client):
+        d = client.post(f"{API}/session/build", json={"minutes": 10}, timeout=STD_TIMEOUT).json()
+        assert d["total_planned"] <= 10

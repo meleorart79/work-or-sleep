@@ -103,8 +103,14 @@ class DomainReport(_M):
     mastered: bool
     comment: str = ""
 
+class QuestionResult(_M):
+    question_id: str
+    points_awarded: float = 0
+    comment: str = ""
+
 class ExamReport(_M):
-    score: float
+    score: float = 0.0
+    per_question: List[QuestionResult] = []
     by_domain: List[DomainReport] = []
     mastered_points: List[str] = []
     gaps: List[str] = []
