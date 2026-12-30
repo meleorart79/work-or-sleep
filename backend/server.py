@@ -4,6 +4,7 @@ import logging
 import ai
 import asyncio
 import re
+import migrations
 
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -789,6 +790,7 @@ async def weekly_recap():
 
 @app.on_event("startup")
 async def _startup():
+    await migrations.run_migrations(db)
     await ai.encrypt_legacy_keys()
 
 @api_router.put("/ai/settings")

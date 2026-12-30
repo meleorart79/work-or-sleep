@@ -74,6 +74,13 @@ let webpackConfig = {
         "react-hooks/exhaustive-deps": "warn",
       },
     },
+    },
+  jest: {
+      configure: {
+          moduleNameMapper: {
+              "^@/(.*)$": "<rootDir>/src/$1",
+          },
+      },
   },
   webpack: {
     alias: {
